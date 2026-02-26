@@ -5,21 +5,26 @@
 ## Makefile
 ##
 
-CXX = epiclang
-CPPFLAGS = -Wall -Wextra -Werror -Iinclude
+CXX = g++
+CXXFLAGS = -Wall -Wextra -Werror -Iinclude -std=c++20
 
-SRC = 	src/main.c \
-		src/server.c \
-		src/client.c
+SRC = 	src/main.cpp \
+		src/server.cpp \
+		src/client.cpp \
+		src/commands.cpp \
+		src/commands/quit.cpp
 
-OBJ := $(SRC:.c=.o)
+OBJ := $(SRC:.cpp=.o)
 
 NAME = myftp
 
 all: $(NAME)
 
 $(NAME): $(OBJ)
-	$(CXX) $(CPPFLAGS) $(OBJ) -o $(NAME)
+	$(CXX) $(CXXFLAGS) $(OBJ) -o $(NAME)
+
+%.o: %.cpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
 	rm -f $(OBJ) $(DEP)
