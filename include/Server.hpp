@@ -9,49 +9,50 @@
     #define SERVER_HPP
 
     #include <cstdint>
-    #include <cstdio>
-    #include <cstdlib>
-    #include <cstring>
-    #include <cerrno>
+    #include <string>
+    #include <vector>
+    #include <csignal>
+    #include <stdexcept>
     #include <unistd.h>
     #include <arpa/inet.h>
     #include <sys/socket.h>
+    #include <sys/stat.h>
+    #include <sys/wait.h>
     #include <netinet/in.h>
     #include <poll.h>
+    #include <fcntl.h>
 
     #include "Client.hpp"
 
-typedef struct ftp_config_s {
-    uint16_t port;
-    char *home_path;
-} ftp_config_t;
+struct ftp_config_t {
+    uint16_t port = 0;
+    std::string home_path;
+};
 
-typedef struct ftp_server_s {
-    ftp_config_t conf;
+class Server {
+    public:
+        Server(const ftp_config_t &conf);
+        ~Server();
+        Server(const Server &) = delete;
+        Server &operator=(const Server &) = delete;
 
-    int listen_fd;
+        int run();
+        int add_pfd(int fd);
+        int remove_pfd(int fd);
 
-    struct pollfd *pfds;
-    int pfds_len;
-    int pfds_cap;
+        ftp_config_t conf;
+        int listen_fd;
+        std::vector<struct pollfd> pfds;
+        std::vector<ftp_client_t> clients;
 
-    ftp_client_t *clients;
-    int clients_len;
-    int clients_cap;
-
-    bool running;
-} ftp_server_t;
-
-int ftp_server_init(ftp_server_t *srv, const ftp_config_t *conf);
-void ftp_server_destroy(ftp_server_t *srv);
-int ftp_server_run(ftp_server_t *srv);
-
-int add_pfd(ftp_server_t *srv, int fd);
-int remove_pfd(ftp_server_t *srv, int fd);
-
-int process_events(ftp_server_t *srv);
-int handle_event(ftp_server_t *srv, int i);
-int accept_client(ftp_server_t *srv);
-int handle_client_io(ftp_server_t *srv, int pfd_idx);
+    private:
+        int setup_socket();
+        int process_events();
+        void handle_event(int i);
+        int accept_client();
+        void handle_client_read(int pfd_idx);
+        void handle_client_write(int pfd_idx);
+        void reap_children();
+};
 
 #endif

@@ -8,14 +8,13 @@
 #ifndef PARSING_HPP
     #define PARSING_HPP
 
-    #include <cctype>
-    #include <cstring>
-    #include <cstdlib>
-    #include <cstdint>
-    #include <sys/types.h>
+    #include <string>
     #include <sys/stat.h>
 
-bool validate_port(const char *port);
-bool validate_path(const char *path);
+class Parsing {
+    public:
+        static bool validate_port(const std::string &port);
+        static bool validate_path(const std::string &path);
+};
 
 #endif

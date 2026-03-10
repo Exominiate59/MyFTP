@@ -12,5 +12,6 @@
     #include "Client.hpp"
     #include "Server.hpp"
     #include "Commands.hpp"
+    #include "Utils.hpp"
 
 #endif
