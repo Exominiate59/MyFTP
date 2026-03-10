@@ -2,18 +2,18 @@
 ** EPITECH PROJECT, 2025
 ** G-NWP-400-LIL-4-1-myftp-15
 ** File description:
-** quit.cpp
+** quit.cpp - QUIT command handler
 */
 
 #include "MyFtp.hpp"
 
-int cmd_quit(ftp_server_t *srv, int pfd_idx, char *args)
+int Commands::cmd_quit(Server *srv, int pfd_idx, const std::string &args)
 {
-    int fd = srv->pfds[pfd_idx].fd;
+    ftp_client_t *cl = &srv->clients[pfd_idx];
 
     (void)args;
-    write(fd, "221 Service closing control connection.\r\n",
-        std::strlen("221 Service closing control connection.\r\n"));
-    remove_pfd(srv, fd);
-    return 1;
+    Commands::queue_reply(cl,
+        "221 Service closing control connection.\r\n");
+    cl->disconnect = true;
+    return 0;
 }
