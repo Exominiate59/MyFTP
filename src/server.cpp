@@ -1,147 +1,96 @@
 /*
 ** EPITECH PROJECT, 2025
-** Network
+** G-NWP-400-LIL-4-1-myftp-15
 ** File description:
-** server.cpp
+** server.cpp - Server constructor, destructor, run, socket setup
 */
 
 #include "MyFtp.hpp"
+#include <cerrno>
 
-// fonction pour agrandir le tableau des pollfd lorsqu'il est plein
-static int grow_pfds_client(ftp_server_t *srv)
+Server::Server(const ftp_config_t &cfg) : conf(cfg), listen_fd(-1)
 {
-    int new_cap = (srv->pfds_cap == 0) ? 8 : srv->pfds_cap * 2;
-    struct pollfd *p_tmp = static_cast<struct pollfd *>(
-        std::realloc(srv->pfds, sizeof(*srv->pfds) * new_cap));
-    ftp_client_t *c_tmp = nullptr;
-
-    if (!p_tmp)
-        return -1;
-    srv->pfds = p_tmp;
-    c_tmp = static_cast<ftp_client_t *>(
-        std::realloc(srv->clients, sizeof(*srv->clients) * new_cap));
-    if (!c_tmp)
-        return -1;
-    for (int i = srv->clients_cap; i < new_cap; ++i) {
-        c_tmp[i].fd = -1;
-        c_tmp[i].len = 0;
+    if (setup_socket() != 0) {
+        if (listen_fd >= 0)
+            close(listen_fd);
+        throw std::runtime_error("Failed to setup server");
     }
-    srv->clients = c_tmp;
-    srv->pfds_cap = new_cap;
-    srv->clients_cap = new_cap;
+}
+
+Server::~Server()
+{
+    for (size_t i = 0; i < pfds.size(); i++)
+        close(pfds[i].fd);
+}
+
+int Server::add_pfd(int fd)
+{
+    struct pollfd pfd = {};
+
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfds.push_back(pfd);
+    clients.push_back(ftp_client_t());
     return 0;
 }
 
-// fonction pour ajouter un nouveau pollfd et un nouveau client
-int add_pfd(ftp_server_t *srv, int fd)
+int Server::setup_socket()
 {
-    if (srv->pfds_len >= srv->pfds_cap)
-        if (grow_pfds_client(srv) != 0)
-            return -1;
-    srv->pfds[srv->pfds_len].fd = fd;
-    srv->pfds[srv->pfds_len].events = POLLIN;
-    srv->pfds[srv->pfds_len].revents = 0;
-    srv->clients[srv->pfds_len].fd = -1;
-    srv->clients[srv->pfds_len].len = 0;
-    srv->pfds_len++;
-    return 0;
-}
-
-// fonction pour créer un nouveau socket, AF_INET->IPV4, SOCK_STREAM->TCP
-static int create_socket(void)
-{
-    int fd = socket(AF_INET, SOCK_STREAM, 0);
-
-    if (fd == -1)
-        perror("socket");
-    return fd;
-}
-
-// fonction pour définir l'option SO_REUSEADDR
-static int set_reuse(int fd)
-{
+    struct sockaddr_in addr = {};
     int opt = 1;
 
-    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0) {
-        perror("setsockopt");
+    listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (listen_fd == -1)
         return -1;
-    }
-    return 0;
-}
-
-// fonction pour lier le socket à l'adresse
-static int bind_socket(ftp_server_t *srv)
-{
-    struct sockaddr_in addr;
-
-    std::memset(&addr, 0, sizeof(addr));
+    setsockopt(listen_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons(srv->conf.port);
-    if (bind(srv->listen_fd,
-        reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) == -1) {
-        perror("bind");
+    addr.sin_port = htons(conf.port);
+    if (bind(listen_fd, (struct sockaddr *)&addr, sizeof(addr)) == -1)
         return -1;
-    }
-    return 0;
+    if (listen(listen_fd, SOMAXCONN) == -1)
+        return -1;
+    return add_pfd(listen_fd);
 }
 
-// fonction pour écouter les connexions entrantes
-static int listen_socket(int fd)
+void Server::reap_children()
 {
-    if (listen(fd, SOMAXCONN) == -1) {
-        perror("listen");
-        return -1;
+    int status = 0;
+    pid_t pid = 0;
+
+    while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+        for (size_t i = 1; i < pfds.size(); i++) {
+            if (clients[i].transfer_pid == pid) {
+                if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+                    Commands::queue_reply(&clients[i],
+                        "226 Closing data connection.\r\n");
+                else
+                    Commands::queue_reply(&clients[i],
+                        "426 Connection closed; transfer aborted.\r\n");
+                clients[i].transfer_pid = 0;
+                break;
+            }
+        }
     }
-    return 0;
 }
 
-// fonction pour configurer le socket
-static int setup_socket(ftp_server_t *srv)
-{
-    srv->listen_fd = create_socket();
-    if (srv->listen_fd == -1)
-        return -1;
-    if (set_reuse(srv->listen_fd) != 0)
-        return -1;
-    if (bind_socket(srv) != 0)
-        return -1;
-    if (listen_socket(srv->listen_fd) != 0)
-        return -1;
-    return add_pfd(srv, srv->listen_fd);
-}
-
-// fonction pour exécuter le serveur
-int ftp_server_run(ftp_server_t *srv)
+int Server::run()
 {
     int ret = 0;
 
     while (true) {
-        ret = poll(srv->pfds, srv->pfds_len, -1);
-        if (ret == -1) {
-            perror("poll");
-            return -1;
+        for (size_t i = 1; i < pfds.size(); i++) {
+            if (!clients[i].write_buf.empty())
+                pfds[i].events = POLLIN | POLLOUT;
+            else
+                pfds[i].events = POLLIN;
         }
-        if (process_events(srv) != 0)
+        ret = poll(pfds.data(), pfds.size(), 100);
+        if (ret == -1 && errno != EINTR)
+            return -1;
+        reap_children();
+        if (ret > 0 && process_events() != 0)
             return -1;
     }
     return 0;
-}
-
-// fonction d'initialisation du serveur
-int ftp_server_init(ftp_server_t *srv, const ftp_config_t *conf)
-{
-    std::memset(srv, 0, sizeof(*srv));
-    srv->conf = *conf;
-    srv->listen_fd = -1;
-    return setup_socket(srv);
-}
-
-// fonction de destruction du serveur
-void ftp_server_destroy(ftp_server_t *srv)
-{
-    for (int i = 0; i < srv->pfds_len; i++)
-        close(srv->pfds[i].fd);
-    std::free(srv->pfds);
-    std::free(srv->clients);
 }
