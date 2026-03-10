@@ -1,6 +1,6 @@
 ##
 ## EPITECH PROJECT, 2025
-## G-PDG-300-LIL-3-1-PDGRUSH3-13
+## G-NWP-400-LIL-4-1-myftp-15
 ## File description:
 ## Makefile
 ##
@@ -12,7 +12,20 @@ SRC = 	src/main.cpp \
 		src/server.cpp \
 		src/client.cpp \
 		src/commands.cpp \
-		src/commands/quit.cpp
+		src/utils.cpp \
+		src/commands/user.cpp \
+		src/commands/pass.cpp \
+		src/commands/quit.cpp \
+		src/commands/cwd.cpp \
+		src/commands/cdup.cpp \
+		src/commands/pwd.cpp \
+		src/commands/pasv.cpp \
+		src/commands/port.cpp \
+		src/commands/list.cpp \
+		src/commands/retr.cpp \
+		src/commands/stor.cpp \
+		src/commands/noop.cpp \
+		src/commands/dele.cpp
 
 OBJ := $(SRC:.cpp=.o)
 
@@ -27,7 +40,7 @@ $(NAME): $(OBJ)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJ) $(DEP)
+	rm -f $(OBJ)
 
 fclean: clean
 	rm -f $(NAME)
