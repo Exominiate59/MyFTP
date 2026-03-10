@@ -1,111 +1,114 @@
 /*
 ** EPITECH PROJECT, 2025
-** Untitled (Workspace)
+** G-NWP-400-LIL-4-1-myftp-15
 ** File description:
-** client.cpp
+** client.cpp - Client accept, remove, I/O handling, event processing
 */
 
 #include "MyFtp.hpp"
 
-// fonction pour supprimer un pollfd (et garder clients[] aligné)
-int remove_pfd(ftp_server_t *srv, int fd)
+int Server::remove_pfd(int fd)
 {
-    int last = 0;
-
-    for (int i = 0; i < srv->pfds_len; i++) {
-        if (srv->pfds[i].fd == fd) {
-            close(fd);
-            last = srv->pfds_len - 1;
-            srv->pfds[i] = srv->pfds[last];
-            srv->clients[i] = srv->clients[last];
-            srv->clients[last].fd = -1;
-            srv->clients[last].len = 0;
-            srv->pfds_len--;
-            return 0;
-        }
+    for (size_t i = 0; i < pfds.size(); i++) {
+        if (pfds[i].fd != fd)
+            continue;
+        if (clients[i].pasv_listen_fd >= 0)
+            close(clients[i].pasv_listen_fd);
+        if (clients[i].transfer_pid > 0)
+            kill(clients[i].transfer_pid, SIGTERM);
+        close(fd);
+        size_t last = pfds.size() - 1;
+        pfds[i] = pfds[last];
+        clients[i] = clients[last];
+        pfds.pop_back();
+        clients.pop_back();
+        return 0;
     }
     return -1;
 }
 
-// fonction pour accepter un nouveau client
-int accept_client(ftp_server_t *srv)
+int Server::accept_client()
 {
     struct sockaddr_in addr;
     socklen_t len = sizeof(addr);
-    int fd = accept(srv->listen_fd,
-        reinterpret_cast<struct sockaddr *>(&addr), &len);
-    int idx = 0;
+    int fd = accept(listen_fd, (struct sockaddr *)&addr, &len);
 
-    if (fd == -1) {
-        perror("accept");
+    if (fd == -1)
         return -1;
-    }
-    write(fd, "220 Welcome to my FTP server\r\n",
-        std::strlen("220 Welcome to my FTP server\r\n"));
-    if (add_pfd(srv, fd) != 0) {
-        close(fd);
-        return -1;
-    }
-    idx = srv->pfds_len - 1;
-    srv->clients[idx].fd = fd;
-    srv->clients[idx].len = 0;
+    add_pfd(fd);
+    size_t idx = pfds.size() - 1;
+    clients[idx].fd = fd;
+    Commands::queue_reply(&clients[idx], "220 Service ready for new user.\r\n");
     return 0;
 }
 
-// fonction pour gérer les événements sur les sockets
-int handle_event(ftp_server_t *srv, int i)
+void Server::handle_client_write(int pfd_idx)
 {
-    int fd = srv->pfds[i].fd;
+    ftp_client_t *client = &clients[pfd_idx];
 
-    if (srv->pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL))
-        return remove_pfd(srv, fd);
-    if (!(srv->pfds[i].revents & POLLIN))
-        return 0;
-    if (fd == srv->listen_fd)
-        return accept_client(srv);
-    return handle_client_io(srv, i);
-}
-
-// fonction pour lire les données du client et parser les commandes
-int handle_client_io(ftp_server_t *srv, int pfd_idx)
-{
-    ftp_client_t *cl = &srv->clients[pfd_idx];
-    int fd = srv->pfds[pfd_idx].fd;
-    int n = 0;
-    char *crlf = nullptr;
-    char line[4096];
-    int line_len = 0;
-
-    n = read(fd, cl->buf + cl->len, sizeof(cl->buf) - cl->len - 1);
-    if (n <= 0)
-        return remove_pfd(srv, fd);
-    cl->len += n;
-    cl->buf[cl->len] = '\0';
-    crlf = std::strstr(cl->buf, "\r\n");
-    while (crlf != nullptr) {
-        line_len = crlf - cl->buf;
-        std::memcpy(line, cl->buf, line_len);
-        line[line_len] = '\0';
-        std::memmove(cl->buf, crlf + 2, cl->len - line_len - 2 + 1);
-        cl->len -= (line_len + 2);
-        if (parse_command(srv, pfd_idx, line) != 0)
-            return 0;
-        crlf = std::strstr(cl->buf, "\r\n");
+    if (client->write_buf.empty())
+        return;
+    ssize_t n = write(client->fd, client->write_buf.data(), client->write_buf.size());
+    if (n <= 0) {
+        remove_pfd(client->fd);
+        return;
     }
-    return 0;
+    client->write_buf.erase(0, n);
+    if (client->write_buf.empty() && client->disconnect)
+        remove_pfd(client->fd);
 }
 
-// fonction pour traiter les événements sur les sockets
-int process_events(ftp_server_t *srv)
+void Server::handle_client_read(int pfd_idx)
 {
-    int i = 0;
-    int before = 0;
+    ftp_client_t *client = &clients[pfd_idx];
+    char temp[4096];
+    ssize_t n = read(client->fd, temp, sizeof(temp));
 
-    while (i < srv->pfds_len) {
-        before = srv->pfds_len;
-        if (handle_event(srv, i) != 0)
-            return -1;
-        if (srv->pfds_len < before)
+    if (n <= 0) {
+        remove_pfd(client->fd);
+        return;
+    }
+    client->read_buf.append(temp, n);
+    size_t pos = client->read_buf.find("\r\n");
+    while (pos != std::string::npos && !client->disconnect) {
+        std::string line = client->read_buf.substr(0, pos);
+        client->read_buf.erase(0, pos + 2);
+        Commands::parse_command(this, pfd_idx, line);
+        pos = client->read_buf.find("\r\n");
+    }
+}
+
+void Server::handle_event(int i)
+{
+    int fd = pfds[i].fd;
+    size_t before = pfds.size();
+
+    if (pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+        remove_pfd(fd);
+        return;
+    }
+    if (fd == listen_fd) {
+        if (pfds[i].revents & POLLIN)
+            accept_client();
+        return;
+    }
+    if (pfds[i].revents & POLLOUT) {
+        handle_client_write(i);
+        if (pfds.size() < before)
+            return;
+    }
+    if (pfds[i].revents & POLLIN)
+        handle_client_read(i);
+}
+
+int Server::process_events()
+{
+    size_t i = 0;
+
+    while (i < pfds.size()) {
+        size_t before = pfds.size();
+        handle_event(i);
+        if (pfds.size() < before)
             continue;
         i++;
     }
