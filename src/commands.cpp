@@ -45,7 +45,7 @@ void Commands::parse_command(Server *srv, int pfd_idx,
     size_t start = line.find_first_not_of(' ');
     if (start == std::string::npos) {
         Commands::queue_reply(client,
-            "500 Syntax error, command unrecognized.\r\n");
+            "500 Unknown command.\r\n");
         return;
     }
     size_t space = line.find(' ', start);
@@ -60,7 +60,7 @@ void Commands::parse_command(Server *srv, int pfd_idx,
     std::transform(cmd.begin(), cmd.end(), cmd.begin(), ::toupper);
     if (cmd.empty()) {
         Commands::queue_reply(client,
-            "500 Syntax error, command unrecognized.\r\n");
+            "500 Unknown command.\r\n");
         return;
     }
     for (const auto &entry : cmd_table) {
@@ -74,5 +74,5 @@ void Commands::parse_command(Server *srv, int pfd_idx,
         }
     }
     Commands::queue_reply(client,
-        "500 Syntax error, command unrecognized.\r\n");
+        "500 Unknown command.\r\n");
 }
