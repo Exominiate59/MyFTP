@@ -28,6 +28,7 @@ class Commands {
         static int cmd_stor(Server *srv, int pfd_idx, const std::string &args);
         static int cmd_noop(Server *srv, int pfd_idx, const std::string &args);
         static int cmd_dele(Server *srv, int pfd_idx, const std::string &args);
+        static int cmd_help(Server *srv, int pfd_idx, const std::string &args);
 
 };
 

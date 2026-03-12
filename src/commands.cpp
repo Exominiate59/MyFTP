@@ -28,6 +28,7 @@ static const cmd_entry_t cmd_table[] = {
     { "RETR", Commands::cmd_retr, true },
     { "STOR", Commands::cmd_stor, true },
     { "DELE", Commands::cmd_dele, true },
+    { "HELP", Commands::cmd_help, false },
 };
 
 void Commands::queue_reply(ftp_client_t *client, const std::string &msg)
