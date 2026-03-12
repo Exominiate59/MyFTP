@@ -38,7 +38,7 @@ int Server::accept_client()
     add_pfd(fd);
     size_t idx = pfds.size() - 1;
     clients[idx].fd = fd;
-    Commands::queue_reply(&clients[idx], "220 Service ready for new user.\r\n");
+    Commands::queue_reply(&clients[idx], "220 Welcome to my FTP server.\r\n");
     return 0;
 }
 
