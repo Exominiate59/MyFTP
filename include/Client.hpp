@@ -14,18 +14,23 @@
 
 struct ftp_client_t {
     int fd = -1;
+
     std::string read_buf;
     std::string write_buf;
     std::string username;
     std::string cwd = "/";
+
     bool has_username = false;
     bool logged_in = false;
     bool disconnect = false;
     int pasv_listen_fd = -1;
+
     uint32_t port_addr = 0;
     uint16_t port_port = 0;
+
     bool pasv_mode = false;
     bool data_ready = false;
+
     pid_t transfer_pid = 0;
 };
 

@@ -13,5 +13,6 @@
     #include "Server.hpp"
     #include "Commands.hpp"
     #include "Utils.hpp"
+    #include <cstring>
 
 #endif
