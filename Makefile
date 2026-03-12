@@ -25,7 +25,8 @@ SRC = 	src/main.cpp \
 		src/commands/retr.cpp \
 		src/commands/stor.cpp \
 		src/commands/noop.cpp \
-		src/commands/dele.cpp
+		src/commands/dele.cpp \
+		src/commands/help.cpp 
 
 OBJ := $(SRC:.cpp=.o)
 
